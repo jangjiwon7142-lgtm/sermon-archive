@@ -71,3 +71,10 @@ GitHub Pages(`docs/`)로 공개하는 프로젝트.
 
 ## 증분 업데이트
 주 1회: `python scripts/1_crawl.py && python scripts/2_clean.py` → 미처리 `data/clean/` 만 요약 → `python scripts/3_build_json.py` → 커밋·푸시.
+
+## 주일 강사 = 구글 캘린더 기준 (요청 시 갱신)
+- 출처: 구글 캘린더 「서울동부교회일정」(baram0426@gmail.com)의 `주일말씀:` 일정.
+- 갱신 절차: 캘린더 커넥터로 `주일말씀` 일정을 받아 `data/calendar_events.json`([{date, summary}])을 덮어쓴다 → `python scripts/4_calendar.py` → `docs/calendar.json` 생성 → 커밋·푸시.
+- 화면(index.html `mergeCal`)이 sermons.json과 날짜로 합친다. 설교문이 없는 주일은 '설교문 준비 중'으로 표시되고, 설교문이 올라오면 같은 날짜로 자동 연결된다.
+- 본 교회 목사(이준민·배진덕, 전임 진세영·황보현주)의 `이름p(교회)` = 타교회 설교 → 제외. `(대전도집회·대집회)`는 본 교회 설교.
+- 직분은 캘린더 기준(p=목사, e=장로). 교회는 아카이브가 비었거나 표기만 다를 때만 캘린더 값으로 바꾼다.

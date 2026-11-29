@@ -63,6 +63,8 @@ header p{margin:4px 0 0;color:var(--sub);font-size:14px}
 .ev .pr{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev .ch{font-size:12.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev.guest .ch{color:var(--s2);font-weight:600}
+.ev.pend .pr,.ev.pend .dd{color:var(--sub);font-weight:500}
+.ev.pend .pr::after{content:" · 준비 중";font-size:11.5px;font-weight:400}
 .ev.guest .ch::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--s2);margin-right:5px;vertical-align:1px}
 .emp{padding:10px;font-size:12.5px;color:var(--sub)}
 .emp.gap{color:var(--warn)}
@@ -188,7 +190,7 @@ footer{color:var(--sub);font-size:12.5px;text-align:center;padding-bottom:28px}
 // 같은 교회의 다른 표기 → 표준명
 const CHURCH_ALIAS={"동부":"서울동부","서울 동부":"서울동부","잠실":"서울잠실","서울 은평":"서울은평"};
 // 교회명이 비어 있을 때 설교자 기준으로 채울 기본값 (화면에 '추정'으로 표시)
-const DEFAULT_CHURCH={"이준민 목사":"서울동부","진세영 목사":"서울동부"};
+const DEFAULT_CHURCH={"이준민 목사":"서울동부","진세영 목사":"서울동부","배진덕 목사":"서울동부","황보현주 목사":"서울동부"};
 // 성경 권명 별칭 → 표준명
 const BOOK_ALIAS={"다니엘서":"다니엘","미가서":"미가","요한계시록서":"요한계시록","시편서":"시편"};
 // 제목 표기가 달라도 같은 시리즈로 묶을 때 (공백 제거 후 비교)
@@ -202,8 +204,35 @@ const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>(
 let ALL=[],VIEW=[],SHOWN=0,SERIES={};const PAGE=40;
 const S={q:"",y:"",m:"",p:"",c:"",b:"",s:"",t:[],o:"",r:""};
 
-fetch("sermons.json").then(r=>r.json()).then(d=>{ALL=(d.items||[]).map(norm);buildSeries();init()})
+Promise.all([fetch("sermons.json").then(r=>r.json()),fetch("calendar.json").then(r=>r.ok?r.json():{items:[]}).catch(()=>({items:[]}))])
+ .then(([d,c])=>{ALL=mergeCal(d.items||[],c.items||[]).map(norm);buildSeries();init()})
  .catch(()=>{$("#sub").textContent="데이터를 불러오지 못했습니다."});
+
+/* ---------- 구글 캘린더 주일 강사 반영 (calendar.json, scripts/4_calendar.py) ----------
+   - 같은 날짜 설교가 있으면: 이름이 같으면 직분은 캘린더 기준, 교회는 비었거나 표기만 다를 때 캘린더로. 설교자가 비면 캘린더로 채움
+   - 날짜가 주일이 아닌 같은 강사 설교가 ±7일 안에 있으면 같은 설교로 봄
+   - 설교문이 아직 없는 주일은 '설교문 준비 중'으로 추가 */
+function mergeCal(items,cal){
+ const nm=p=>(p||"").trim().split(/\s+/)[0],byDate={},cn=s=>(s||"").replace(/\s/g,"").replace(/(.)교회$/,"$1");
+ const REGION=/^(서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주)$/;
+ items.forEach(r=>(byDate[r.date]=byDate[r.date]||[]).push(r));
+ const isSun=d=>new Date(d+"T00:00:00Z").getUTCDay()===0,days=(a,b)=>Math.abs(new Date(a)-new Date(b))/864e5;
+ const out=items.slice();
+ cal.forEach((x,i)=>{
+  const same=byDate[x.date]||[];
+  let t=same.find(r=>nm(r.preacher)===nm(x.preacher));
+  if(!t&&same.length===1&&!same[0].preacher)t=same[0];
+  if(t){
+   if(!/선교사$/.test(t.preacher||""))t.preacher=x.preacher;          // 직분은 캘린더 기준(선교사 표기는 유지)
+   const a=cn(t.church),b=cn(x.church);                              // 교회: 비었거나 같은 교회의 다른 표기일 때만 캘린더로
+   if(b&&(!a||a===b||(b.endsWith(a)&&REGION.test(b.slice(0,-a.length)))))t.church=x.church;
+   t.needs_review=false;return}
+  if(same.length)return;
+  if(items.some(r=>!isSun(r.date)&&nm(r.preacher)===nm(x.preacher)&&days(r.date,x.date)<=7))return;
+  out.push({id:"cal-"+x.date+"-"+i,date:x.date,year:+x.date.slice(0,4),title:"",preacher:x.preacher,church:x.church,note:x.note||"",topics:[],pending:true});
+ });
+ return out;
+}
 
 /* ---------- 정규화 ---------- */
 function norm(r){
@@ -260,8 +289,9 @@ function init(){
  Object.entries(SERIES).sort((a,b)=>a[1].name.localeCompare(b[1].name,"ko")).forEach(([k,v])=>$("#fs").add(new Option(`${v.name} (${v.count}편${v.missing.length?` · ${v.missing.join("·")}회 없음`:""})`,k)));
  const tc=(()=>{const m={};ALL.forEach(r=>r.topics.forEach(t=>m[t]=(m[t]||0)+1));return m})();
  Object.entries(tc).sort((a,b)=>b[1]-a[1]).forEach(([t])=>{const b=document.createElement("button");b.type="button";b.textContent=t;b.dataset.t=t;b.setAttribute("aria-pressed","false");$("#ft").appendChild(b)});
- const last=ALL.map(r=>r.published||r.date).filter(Boolean).sort().pop();
- $("#sub").textContent=`총 ${ALL.length}편 · 제목을 누르면 요약이 열립니다`;
+ const last=ALL.filter(r=>!r.pending).map(r=>r.published||r.date).filter(Boolean).sort().pop();
+ const pend=ALL.filter(r=>r.pending).length;
+ $("#sub").textContent=`총 ${ALL.length-pend}편${pend?` · 설교문 준비 중 ${pend}주`:""} · 제목을 누르면 요약이 열립니다`;
  $("#updated").textContent=last?`최근 갱신 ${last}`:"";
 
  renderDash();
@@ -326,9 +356,9 @@ function row(r){
   r.book?`<button class="go" data-go="b" data-v="${esc(r.book)}">${esc(r.book)} 본문 설교</button>`:"",
   sr&&S.s!==r.seriesKey?`<button class="go" data-go="s" data-v="${esc(r.seriesKey)}">시리즈 전체 (${sr.count}편)</button>`:""
  ].join("");
- return `<details data-id="${esc(r.id)}"><summary><span class="d">${esc(r.date)}</span><span class="c ${r.church?"":"dim"}">${chHtml}</span><span class="p ${r.preacher?"":"dim"}">${esc(r.preacher||"미상")}</span><span class="t">${hl(r.title||"(제목 없음)",q)}${badges}</span><span class="sub2">${esc(who)}</span></summary>
+ return `<details data-id="${esc(r.id)}"><summary><span class="d">${esc(r.date)}</span><span class="c ${r.church?"":"dim"}">${chHtml}</span><span class="p ${r.preacher?"":"dim"}">${esc(r.preacher||"미상")}</span><span class="t">${r.pending?`<span class="dim">설교문 준비 중</span>${r.note?`<span class="badge sr">${esc(r.note)}</span>`:""}`:hl(r.title||"(제목 없음)",q)+badges}</span><span class="sub2">${esc(who)}</span></summary>
  <div class="body">${r.scripture?`<div class="sc">본문 ${esc(r.scripture.raw)}</div>`:""}
- ${r.summary_short?`<p>${hl(r.summary_short,q)}</p>`:'<p class="dim">요약이 없습니다.</p>'}
+ ${r.summary_short?`<p>${hl(r.summary_short,q)}</p>`:r.pending?'<p class="dim">교회 일정표 기준 강사입니다. 설교문이 올라오면 요약과 원문이 연결됩니다.</p>':'<p class="dim">요약이 없습니다.</p>'}
  ${(r.key_points||[]).length?`<ul>${r.key_points.map(x=>`<li>${hl(x,q)}</li>`).join("")}</ul>`:""}
  ${r.key_quote?`<blockquote>${esc(r.key_quote)}</blockquote>`:""}
  ${r.topics.length?`<div class="tags">${r.topics.map(x=>`<button class="tag" data-go="t" data-v="${esc(x)}">#${esc(x)}</button>`).join("")}</div>`:""}
@@ -369,7 +399,7 @@ function renderDash(){
  const cc={};ALL.forEach(r=>r.church&&(cc[r.church]=(cc[r.church]||0)+1));
  CAL.home=Object.entries(cc).sort((a,b)=>b[1]-a[1])[0]?.[0]||"";
  CAL.y=thisY;CAL.years=years.slice().reverse();CAL.first=first;CAL.last=last;
- $("#cal-lg").innerHTML=`<span><i style="background:var(--s2)"></i>다른 교회에서 오신 설교자</span><span><i style="background:var(--sub)"></i>${esc(CAL.home)}</span><span>교회명 뒤 * 는 설교자 기준으로 채운 값</span>`;
+ $("#cal-lg").innerHTML=`<span><i style="background:var(--s2)"></i>다른 교회에서 오신 설교자</span><span><i style="background:var(--sub)"></i>${esc(CAL.home)}</span><span>교회명 뒤 * 는 설교자 기준으로 채운 값</span><span><i style="background:var(--line)"></i>흐린 이름 = 설교문 준비 중(교회 일정표 기준)</span>`;
  $("#cal-years").addEventListener("click",e=>{const b=e.target.closest("[data-cy]");if(!b)return;CAL.y=+b.dataset.cy;renderCal()});
  $("#cal").addEventListener("click",e=>{
   const ev=e.target.closest("[data-id]");
@@ -385,7 +415,8 @@ function renderCal(){
  const items=ALL.filter(r=>+r.year===CAL.y).sort((a,b)=>a.date.localeCompare(b.date));
  const pre=new Set(items.map(r=>r.preacher).filter(Boolean)),chs=new Set(items.map(r=>r.church).filter(Boolean));
  const guest=items.filter(r=>r.church&&r.church!==CAL.home).length;
- $("#cal-sum").innerHTML=`<b>${CAL.y}년 ${items.length}편</b> · 설교자 ${pre.size}명 · 교회 ${chs.size}곳 · 다른 교회 설교 ${guest}편`;
+ const pd=items.filter(r=>r.pending).length;
+ $("#cal-sum").innerHTML=`<b>${CAL.y}년 ${items.length-pd}편</b>${pd?` · 설교문 준비 중 ${pd}주`:""} · 설교자 ${pre.size}명 · 교회 ${chs.size}곳 · 다른 교회 설교 ${guest}편`;
  const lastYM=CAL.last.slice(0,7),firstYM=CAL.first.slice(0,7);let h="";
  for(let m=1;m<=12;m++){
   const key=`${CAL.y}-${String(m).padStart(2,"0")}`,list=items.filter(r=>r.date.startsWith(key));
@@ -393,7 +424,7 @@ function renderCal(){
   h+=`<div class="mon${S.m===key?" sel":""}"><button type="button" class="mh" data-ym="${key}"${list.length?"":" disabled"}><b>${m}월</b><span>${list.length?list.length+"편"+(sun?" / 주일 "+sun:""):""}</span></button>`;
   if(list.length){
    h+=`<ul>`+list.map(r=>{const g=r.church&&r.church!==CAL.home;
-    return `<li><button type="button" class="ev${g?" guest":""}" data-id="${esc(r.id)}" data-ym="${key}" title="${esc(r.title||"")}"><span class="dd">${+r.date.slice(8,10)}일</span><span class="pr">${esc(r.preacher||"설교자 미상")}</span><span class="ch">${esc(r.church||"교회 미상")}${r.churchInferred?"*":""}</span></button></li>`}).join("")+`</ul>`;
+    return `<li><button type="button" class="ev${g?" guest":""}${r.pending?" pend":""}" data-id="${esc(r.id)}" data-ym="${key}" title="${esc(r.pending?"설교문 준비 중":r.title||"")}"><span class="dd">${+r.date.slice(8,10)}일</span><span class="pr">${esc(r.preacher||"설교자 미상")}</span><span class="ch">${esc(r.church||"교회 미상")}${r.churchInferred?"*":""}</span></button></li>`}).join("")+`</ul>`;
   }else h+=`<div class="emp${!out&&sun?" gap":""}">${out?"—":sun?`주일 ${sun}회 · 기록 없음`:"—"}</div>`;
   h+=`</div>`;
  }
